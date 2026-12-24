@@ -29,6 +29,7 @@ import {
   timingSafeEqualText,
   verifyAccessToken,
 } from '../../lib/jwt.js';
+import { verifyGoogleIdToken } from '../../lib/google.js';
 
 export const authRouter = Router();
 
@@ -171,6 +172,122 @@ authRouter.post('/login', validateBody(loginSchema), async (req, res, next) => {
 
     const payload = await buildAuthPayload(admin, {
       userId: signIn.user.id,
+      role: 'user',
+      email: live.profile.email,
+      tokens,
+      profile: live.profile,
+      business: live.business,
+      subscription: live.subscription,
+    });
+    res.json({ success: true, data: payload });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/auth/google — passwordless Google Sign-In for existing accounts
+// ---------------------------------------------------------------------------
+// The Google ID token is verified directly with Google; the client's claimed
+// identity is never trusted. Existing ARTHIX accounts still pass through the
+// same approval, active-status, monthly-cycle and single-device gates as a
+// password login. Self-service registration stays explicit (Create Account).
+const googleLoginSchema = deviceSchema.extend({
+  idToken: z.string().trim().min(20).max(8192),
+  email: z.string().trim().toLowerCase().email().optional(),
+});
+
+authRouter.post('/google', validateBody(googleLoginSchema), async (req, res, next) => {
+  try {
+    const body = req.body as z.infer<typeof googleLoginSchema>;
+    const admin = getSupabaseAdmin();
+
+    let identity;
+    try {
+      identity = await verifyGoogleIdToken(body.idToken, {
+        expectedEmail: body.email,
+      });
+    } catch (err) {
+      if (err instanceof AppError) {
+        console.warn(`[auth/google] token rejected: ${err.code}`);
+      }
+      throw err;
+    }
+
+    const email = identity.email;
+
+    // Super Admin sessions are strictly env-credential based.
+    if (env.adminEmail && email === env.adminEmail) {
+      throw new AppError(
+        403,
+        'Administrator accounts must sign in with email and password.',
+        'GOOGLE_ADMIN_NOT_ALLOWED'
+      );
+    }
+
+    const { data: existingProfile, error: profileErr } = await admin
+      .from('profiles')
+      .select('id, email')
+      .eq('email', email)
+      .maybeSingle();
+    throwIfMigrationMissing(profileErr);
+    if (profileErr) throw profileErr;
+    if (!existingProfile) {
+      throw new AppError(
+        404,
+        'No ARTHIX account exists for this Google email. Please create an account first.',
+        'GOOGLE_ACCOUNT_NOT_FOUND'
+      );
+    }
+
+    const { data: roleRow, error: roleErr } = await admin
+      .from('user_roles')
+      .select('role')
+      .eq('user_id', existingProfile.id)
+      .maybeSingle();
+    throwIfMigrationMissing(roleErr);
+    if (roleErr) throw roleErr;
+    if (roleRow?.role === 'super_admin') {
+      throw new AppError(
+        403,
+        'Administrator accounts must sign in with email and password.',
+        'GOOGLE_ADMIN_NOT_ALLOWED'
+      );
+    }
+
+    const userId = existingProfile.id as string;
+    const live = await loadLiveUserContext(admin, userId);
+    const tokens = await createSession(admin, {
+      userId,
+      email: live.profile.email,
+      role: 'user',
+      businessId: live.business.id,
+      deviceId: body.deviceId,
+      deviceLabel: body.deviceLabel,
+    });
+
+    await admin
+      .from('profiles')
+      .update({ last_login_at: new Date().toISOString() })
+      .eq('id', userId)
+      .then(() => undefined, () => undefined);
+
+    await admin
+      .from('activity_logs')
+      .insert({
+        business_id: live.business.id,
+        actor_id: userId,
+        actor_role: 'user',
+        action: 'USER_GOOGLE_LOGIN',
+        entity_type: 'session',
+        entity_id: tokens.sessionId,
+        summary: `Signed in with Google (${live.profile.email}).`,
+        created_by: userId,
+      })
+      .then(() => undefined, () => undefined);
+
+    const payload = await buildAuthPayload(admin, {
+      userId,
       role: 'user',
       email: live.profile.email,
       tokens,

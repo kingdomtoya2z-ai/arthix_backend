@@ -25,6 +25,7 @@ export const env = {
   jwtSecret: (process.env.JWT_SECRET ?? '').trim(),
   accessTokenTtlSeconds: positiveInt('ACCESS_TOKEN_TTL_SECONDS', 900),
   refreshTokenTtlDays: positiveInt('REFRESH_TOKEN_TTL_DAYS', 30),
+  googleWebClientId: (process.env.GOOGLE_WEB_CLIENT_ID ?? '').trim(),
 } as const;
 
 export function assertSupabaseConfigured(): void {

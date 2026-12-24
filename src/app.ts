@@ -34,6 +34,7 @@ export function createApp() {
       service: 'arthix-backend',
       supabaseConfigured: Boolean(env.supabaseUrl && env.supabaseAnonKey),
       serviceRoleConfigured: hasServiceRoleKey,
+      googleSignInConfigured: Boolean(env.googleWebClientId),
       timestamp: new Date().toISOString(),
     });
   });
