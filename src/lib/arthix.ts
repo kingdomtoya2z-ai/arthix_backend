@@ -22,6 +22,7 @@ export interface ProfileRow {
   pan?: string | null;
   category?: string | null;
   address?: string | null;
+  avatar_url?: string | null;
   approval_status: ApprovalStatus;
   is_active: boolean;
   rejection_reason?: string | null;
@@ -254,6 +255,7 @@ export function serializeUser(
     pan: profile?.pan ?? '',
     address: profile?.address ?? '',
     category: profile?.category ?? '',
+    avatarUrl: profile?.avatar_url ?? '',
     role: roleCode,
     status,
     businessIds: opts.role === 'user' && businessId ? [businessId] : [],

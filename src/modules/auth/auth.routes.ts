@@ -128,8 +128,23 @@ authRouter.post('/login', validateBody(loginSchema), async (req, res, next) => {
       return;
     }
 
-    // 2. Normal user: verify password against Supabase Auth, then gate access
-    //    on live approval / active / subscription-cycle state.
+    // 2. Normal user: first verify the entered email exists in the database,
+    //    then verify password against Supabase Auth, and gate access on live
+    //    approval / active / subscription-cycle state.
+    const { data: existingProfile, error: lookupErr } = await admin
+      .from('profiles')
+      .select('id, email, approval_status, is_active')
+      .eq('email', body.email)
+      .maybeSingle();
+    throwIfMigrationMissing(lookupErr);
+    if (!existingProfile) {
+      throw new AppError(
+        404,
+        'No account found with this email address. Please sign up first.',
+        'USER_NOT_FOUND'
+      );
+    }
+
     const authClient = getSupabaseAuthClient();
     const { data: signIn, error: signInErr } = await authClient.auth.signInWithPassword({
       email: body.email,
@@ -866,6 +881,59 @@ authRouter.post(
       ]);
 
       res.status(201).json({ success: true, data: reqRow });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// ---------------------------------------------------------------------------
+// POST /api/auth/profile/avatar — store user profile picture in DB
+// ---------------------------------------------------------------------------
+const avatarSchema = z.object({
+  avatarUrl: z
+    .string()
+    .max(1_500_000, 'Profile picture is too large (max ~1 MB).')
+    .refine(
+      (v) =>
+        v === '' ||
+        /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(v) ||
+        /^https:\/\/.+/.test(v),
+      'Invalid image format. Upload a PNG, JPEG, or WEBP image.'
+    ),
+});
+
+authRouter.post(
+  '/profile/avatar',
+  requireAuth,
+  validateBody(avatarSchema),
+  async (req, res, next) => {
+    try {
+      const auth = req.auth!;
+      const { avatarUrl } = req.body as z.infer<typeof avatarSchema>;
+      const admin = getSupabaseAdmin();
+
+      const { data: updated, error } = await admin
+        .from('profiles')
+        .update({ avatar_url: avatarUrl })
+        .eq('id', auth.userId)
+        .select('*')
+        .single();
+      throwIfMigrationMissing(error);
+      if (error) throw error;
+
+      const { business, subscription } = await getProfileAndBusiness(admin, auth.userId);
+      res.json({
+        success: true,
+        data: {
+          user: serializeUser(updated, {
+            role: auth.role,
+            businessId: auth.businessId,
+          }),
+          business: serializeBusiness(business, subscription, updated),
+          subscription: serializeSubscription(subscription, business),
+        },
+      });
     } catch (err) {
       next(err);
     }
