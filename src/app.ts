@@ -6,6 +6,7 @@ import { env, hasServiceRoleKey } from './config/env.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { adminRouter } from './modules/admin/admin.routes.js';
 import { businessRouter } from './modules/business/business.routes.js';
+import { syncRouter } from './modules/sync/sync.routes.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
 export function createApp() {
@@ -25,11 +26,17 @@ export function createApp() {
   );
   app.use(express.json({ limit: '2mb' }));
 
+  // The mobile app polls `/api/sync/revision` every few seconds; that route
+  // has its own per-user limiter inside syncRouter. Keep the global budget
+  // for governance/data mutations and normal API traffic.
   const limiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 300,
+    max: 900,
     standardHeaders: true,
     legacyHeaders: false,
+    skip: (req) =>
+      req.method === 'GET' &&
+      req.originalUrl.split('?')[0] === '/api/sync/revision',
   });
   app.use('/api', limiter);
 
@@ -47,6 +54,7 @@ export function createApp() {
   app.use('/api/auth', authRouter);
   app.use('/api/admin', adminRouter);
   app.use('/api/business', businessRouter);
+  app.use('/api/sync', syncRouter);
 
   app.use((_req, res) => {
     res.status(404).json({

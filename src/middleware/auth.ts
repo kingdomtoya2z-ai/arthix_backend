@@ -149,12 +149,16 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
       };
     }
 
-    // Best-effort last-seen tracking; never blocks the request.
-    void admin
-      .from('app_sessions')
-      .update({ last_seen_at: new Date().toISOString() })
-      .eq('id', session.id)
-      .then(() => undefined, () => undefined);
+    // Best-effort last-seen tracking; never blocks the request. Throttled so
+    // short-interval sync polls don't write to app_sessions every few seconds.
+    const lastSeenAt = Date.parse(session.last_seen_at ?? '');
+    if (!Number.isFinite(lastSeenAt) || Date.now() - lastSeenAt > 60_000) {
+      void admin
+        .from('app_sessions')
+        .update({ last_seen_at: new Date().toISOString() })
+        .eq('id', session.id)
+        .then(() => undefined, () => undefined);
+    }
 
     next();
   } catch (err) {
