@@ -1,7 +1,21 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import WebSocket from 'ws';
+import {
+  createClient,
+  type SupabaseClient,
+  type SupabaseClientOptions,
+} from '@supabase/supabase-js';
 import { env } from '../config/env.js';
 
 let _adminClient: SupabaseClient | null = null;
+
+// The backend only uses Supabase Auth/Postgres/Storage, never Realtime. The
+// SDK still constructs a RealtimeClient eagerly, and newer versions throw when
+// the runtime has no global WebSocket (Node < 22 on some deployments). Supplying
+// `ws` explicitly keeps production working on every supported Node version.
+type RealtimeOptions = NonNullable<SupabaseClientOptions<'public'>['realtime']>;
+const realtimeOptions: RealtimeOptions = {
+  transport: WebSocket as unknown as RealtimeOptions['transport'],
+};
 
 /**
  * Server-side Supabase client using the service_role key.
@@ -16,6 +30,7 @@ export function getSupabaseAdmin(): SupabaseClient {
   if (!_adminClient) {
     _adminClient = createClient(env.supabaseUrl, env.supabaseServiceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
+      realtime: realtimeOptions,
     });
   }
   return _adminClient;
@@ -30,6 +45,7 @@ export function getSupabaseAuthClient(): SupabaseClient {
   }
   return createClient(env.supabaseUrl, env.supabaseAnonKey, {
     auth: { autoRefreshToken: false, persistSession: false },
+    realtime: realtimeOptions,
   });
 }
 
@@ -40,5 +56,6 @@ export function getSupabaseUserClient(accessToken: string): SupabaseClient {
   return createClient(env.supabaseUrl, env.supabaseAnonKey, {
     global: { headers: { Authorization: `Bearer ${accessToken}` } },
     auth: { autoRefreshToken: false, persistSession: false },
+    realtime: realtimeOptions,
   });
 }

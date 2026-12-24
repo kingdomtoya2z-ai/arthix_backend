@@ -11,6 +11,11 @@ import { errorHandler } from './middleware/errorHandler.js';
 export function createApp() {
   const app = express();
 
+  // Railway terminates TLS at its edge proxy and forwards the client IP in
+  // X-Forwarded-For. Trust that single hop so express-rate-limit keys on the
+  // real client IP and does not raise ERR_ERL_UNEXPECTED_X_FORWARDED_FOR.
+  app.set('trust proxy', 1);
+
   app.use(helmet());
   app.use(
     cors({
