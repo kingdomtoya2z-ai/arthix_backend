@@ -422,6 +422,30 @@ authRouter.post('/register', validateBody(registerSchema), async (req, res, next
       throw new ConflictError('An account with this email address already exists.');
     }
 
+    const { data: existingPhone, error: phoneErr } = await admin
+      .from('profiles')
+      .select('id')
+      .eq('phone', body.phone)
+      .maybeSingle();
+    throwIfMigrationMissing(phoneErr);
+    if (phoneErr) throw phoneErr;
+    if (existingPhone) {
+      throw new ConflictError('An account with this phone number already exists.');
+    }
+
+    if (body.gstNumber) {
+      const { data: existingGst, error: gstErr } = await admin
+        .from('profiles')
+        .select('id')
+        .eq('gstin', body.gstNumber)
+        .maybeSingle();
+      throwIfMigrationMissing(gstErr);
+      if (gstErr) throw gstErr;
+      if (existingGst) {
+        throw new ConflictError('An account with this GST number already exists.');
+      }
+    }
+
     const { data: existingUsername, error: unameErr } = await admin
       .from('profiles')
       .select('id')
