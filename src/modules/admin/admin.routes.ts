@@ -84,6 +84,7 @@ function buildAdminUserRecord({ profile, business, subscription }: AdminUserRela
     pan: profile.pan ?? '',
     address: profile.address || business?.address || '',
     category: profile.category || business?.category || '',
+    avatarUrl: profile.avatar_url ?? '',
     role: 'user',
     status,
     approvalStatus: profile.approval_status,
